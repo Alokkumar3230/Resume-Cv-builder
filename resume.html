@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Resume Builder</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <script crossorigin src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+  <style>
+	@import url('https://fonts.googleapis.com/css2?family=Roboto+Slab&family=Open+Sans&display=swap');
+	body {
+	  font-family: 'Open Sans', sans-serif;
+	  background-color: #f9fafb;
+	  min-height: 100vh;
+	  margin: 0;
+	  padding: 0;
+	}
+	h1, h2, h3, h4, h5 {
+	  font-family: 'Roboto Slab', serif;
+	}
+	/* Scrollbar styling for drag container */
+	.drag-container::-webkit-scrollbar {
+	  height: 8px;
+	}
+	.drag-container::-webkit-scrollbar-thumb {
+	  background-color: #a0aec0;
+	  border-radius: 4px;
+	}
+  </style>
+</head>
+<body class="flex flex-col items-center p-4">
+  <div id="root" class="w-full max-w-6xl bg-white rounded-md shadow-lg p-6"></div>
+
+  <script type="text/babel">
+	const { useState, useEffect, useRef } = React;
+
+	// Section template presets for different resume sections
+	const SECTION_TEMPLATES = {
+	  basic: { id: 'basic', title: 'Basic Info', fields: ['Full Name', 'Email', 'Phone', 'LinkedIn', 'Website'] },
+	  summary: { id: 'summary', title: 'Professional Summary', fields: ['Summary'] },
+	  experience: { id: 'experience', title: 'Work Experience', fields: ['Job Title', 'Company', 'Duration', 'Description'] },
+	  education: { id: 'education', title: 'Education', fields: ['Degree', 'Institution', 'Years'] },
+	  skills: { id: 'skills', title: 'Skills', fields: ['Skill Names (Comma separated)'] },
+	  projects: { id: 'projects', title: 'Projects', fields: ['Project Name', 'Description', 'Link'] }
+	};
+
+	// Generate empty fields state for a section template
+	const createEmptyFields = (fields) => {
+	  const obj = {};
+	  fields.forEach(f => obj[f] = '');
+	  return obj;
+	};
+
+	// Single Section Editor
+	function SectionEditor({ section, updateSection, onRemove }) {
+	  const handleChange = (field, e) => {
+		updateSection({
+		  ...section,
+		  content: { ...section.content, [field]: e.target.value }
+		});
+	  };
+
+	  return (
+		<div className="border rounded-md p-4 mb-6 bg-gray-50 shadow-sm">
+		  <div className="flex justify-between items-center mb-3">
+			<h3 className="font-semibold text-lg">{section.title}</h3>
+			<button
+			  onClick={() => onRemove(section.id)}
+			  className="text-red-600 hover:text-red-800 font-bold"
+			  title="Remove Section"
+			  aria-label={`Remove ${section.title} section`}
+			>
+			  &times;
+			</button>
+		  </div>
+		  <form className="space-y-3">
+			{Object.keys(section.content).map(field => (
+			  <div key={field}>
+				<label className="block text-gray-700 text-sm font-medium mb-1" htmlFor={`${section.id}-${field}`}>
+				  {field}
+				</label>
+				{field.toLowerCase().includes('description') || field.toLowerCase().includes('summary') ? (
+				  <textarea
+					id={`${section.id}-${field}`}
+					className="w-full p-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-400"
+					rows={field.toLowerCase().includes('description') ? 4 : 2}
+					value={section.content[field]}
+					onChange={e => handleChange(field, e)}
+					placeholder={`Enter your ${field.toLowerCase()}`}
+				  />
+				) : (
+				  <input
+					id={`${section.id}-${field}`}
+					type="text"
+					className="w-full p-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-indigo-400"
+					value={section.content[field]}
+					onChange={e => handleChange(field, e)}
+					placeholder={`Enter your ${field.toLowerCase()}`}
+				  />
+				)}
+			  </div>
+			))}
+		  </form>
+		</div>
+	  );
+	}
+
+	// Template selector
+	function TemplateSelector({ addSection }) {
+	  const availableTemplates = Object.values(SECTION_TEMPLATES);
+
+	  return (
+		<div className="bg-indigo-50 border border-indigo-300 rounded-md p-4 mb-6">
+		  <h2 className="text-indigo-800 font-semibold mb-3">Add Resume Sections</h2>
+		  <div className="flex flex-wrap gap-3">
+			{availableTemplates.map(template => (
+			  <button
+				key={template.id}
+				onClick={() => addSection(template)}
+				className="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-4 py-2 rounded-md shadow-sm transition-shadow focus:outline-none focus:ring-2 focus:ring-indigo-400"
+			  >
+				+ {template.title}
+			  </button>
+			))}
+		  </div>
+		</div>
+	  );
+	}
+
+	// Resume Preview (simple styled text preview)
+	function ResumePreview({ sections }) {
+	  return (
+		<div className="border p-6 rounded-lg shadow-lg bg-white max-w-3xl mx-auto text-gray-900">
+		  <h2 className="text-3xl font-bold mb-6 border-b pb-2 border-gray-300">Resume Preview</h2>
+		  {sections.length === 0 && (
+			<p className="italic text-gray-600">No sections added yet. Use the "Add Resume Sections" buttons to start.</p>
+		  )}
+		  {sections.map(section => (
+			<div key={section.id} className="mb-8">
+			  <h3 className="font-serif text-xl border-b-2 border-indigo-600 inline-block mb-2">{section.title}</h3>
+			  <div className="pl-4">
+				{Object.entries(section.content).map(([field, value]) => value.trim() !== '' && (
+				  <p key={field} className="mb-1">
+					<strong>{field}: </strong><span>{value}</span>
+				  </p>
+				))}
+			  </div>
+			</div>
+		  ))}
+		</div>
+	  );
+	}
+
+	// Main app container
+	function App() {
+	  const [sections, setSections] = useState([]);
+	  const [exporting, setExporting] = useState(false);
+	  const resumePreviewRef = useRef(null);
+
+	  // Export resume preview as PDF using html2pdf.js via CDN
+	  const exportPDF = () => {
+		setExporting(true);
+		const element = resumePreviewRef.current;
+		if (!element) {
+		  alert("Resume preview not found. Cannot export.");
+		  setExporting(false);
+		  return;
+		}
+
+		// FIX: Since html2pdf.js is now globally available, we can call it directly.
+		// No need for the dynamic import anymore.
+		const opt = {
+		  margin: 0.5,
+		  filename: 'resume.pdf',
+		  image: { type: 'jpeg', quality: 0.98 },
+		  html2canvas: { scale: 2 },
+		  jsPDF: { unit: 'in', format: 'letter', orientation: 'portrait' }
+		};
+		
+		window.html2pdf().set(opt).from(element).save().finally(() => setExporting(false));
+	  };
+
+	  // Add section with empty fields if not already added (by id)
+	  const addSection = (template) => {
+		// Don't add duplicates of basic info or summary, allow multiples on others
+		if ((template.id === 'basic' || template.id === 'summary') && sections.some(s => s.templateId === template.id)) {
+		  alert("This section is already added.");
+		  return;
+		}
+		const newSection = {
+		  id: template.id + '-' + Math.random().toString(36).slice(2, 7),
+		  templateId: template.id, // FIX: Added templateId to check for duplicates correctly
+		  title: template.title,
+		  content: createEmptyFields(template.fields),
+		};
+		setSections(prev => [...prev, newSection]);
+	  };
+
+	  const updateSection = (updatedSection) => {
+		setSections(prev =>
+		  prev.map(s => (s.id === updatedSection.id ? updatedSection : s))
+		);
+	  };
+
+	  const removeSection = (id) => {
+		setSections(prev => prev.filter(s => s.id !== id));
+	  };
+
+	  // Drag and drop handlers for reordering sections
+	  const dragItem = useRef();
+	  const dragNode = useRef();
+
+	  const handleDragStart = (e, index) => {
+		dragItem.current = index;
+		dragNode.current = e.target;
+		// Ensure we are targeting the parent div for dragging
+		let target = e.target;
+		while (target && !target.hasAttribute('draggable')) {
+		  target = target.parentElement;
+		}
+		if (target) {
+		  dragNode.current = target;
+		  dragNode.current.style.opacity = '0.5';
+		}
+		e.dataTransfer.effectAllowed = 'move';
+	  };
+
+	  const handleDragEnter = (e, index) => {
+		e.preventDefault();
+		if (dragItem.current === index || dragItem.current === null) return;
+		
+		const newSections = [...sections];
+		const draggedItemContent = newSections.splice(dragItem.current, 1)[0];
+		newSections.splice(index, 0, draggedItemContent);
+		dragItem.current = index;
+		setSections(newSections);
+	  };
+
+	  const handleDragEnd = () => {
+		if (dragNode.current) {
+		  dragNode.current.style.opacity = '1';
+		}
+		dragItem.current = null;
+		dragNode.current = null;
+	  };
+  
+	  return (
+		<div className="w-full px-4 pb-16 max-w-7xl">
+		  <h1 className="text-center text-4xl font-semibold mb-8 text-indigo-800 tracking-wide select-none">Resume/CV Builder</h1>
+
+		  <TemplateSelector addSection={addSection} />
+
+		  <section className="mb-10">
+			<h2 className="text-indigo-900 font-semibold mb-4 border-b border-indigo-300 pb-1">Edit Sections (Drag &amp; Drop to reorder)</h2>
+
+			<div className="drag-container max-w-5xl mx-auto space-y-4">
+			  {sections.map((section, index) => (
+				<div
+				  key={section.id}
+				  draggable
+				  onDragStart={e => handleDragStart(e, index)}
+				  onDragOver={e => e.preventDefault()}
+				  onDrop={e => handleDragEnter(e, index)}
+				  onDragEnd={handleDragEnd}
+				  className="cursor-move"
+				  aria-grabbed="false"
+				  role="listitem"
+				>
+				  <SectionEditor
+					section={section}
+					updateSection={updateSection}
+					onRemove={removeSection}
+				  />
+				</div>
+			  ))}
+			</div>
+		  </section>
+
+		  <section>
+			<div id="resume-preview" ref={resumePreviewRef} className="mb-6">
+			  <ResumePreview sections={sections} />
+			</div>
+			<div className="text-center">
+			  <button
+				disabled={sections.length === 0 || exporting}
+				onClick={exportPDF}
+				className={
+				  "bg-indigo-700 text-white font-bold py-3 px-8 rounded-lg shadow-lg hover:bg-indigo-800 transition-colors focus:outline-none focus:ring-4 focus:ring-indigo-400 " +
+				  (sections.length === 0 || exporting ? "opacity-50 cursor-not-allowed" : "")
+				}
+				aria-disabled={sections.length === 0 || exporting}
+				aria-label="Export resume as PDF"
+			  >
+				{exporting ? "Exporting..." : "Export as PDF"}
+			  </button>
+			</div>
+		  </section>
+
+		  <footer className="mt-20 text-center text-gray-500 text-sm select-none">
+			&copy; 2025 Resume/CV Builder. All rights reserved.
+		  </footer>
+		</div>
+	  );
+	}
+
+	ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>
